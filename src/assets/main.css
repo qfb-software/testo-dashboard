@@ -100,3 +100,5 @@ button.tree-chevron{width:28px;height:28px;display:grid;place-items:center;borde
 .quick-work-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}.quick-save-button{height:36px;padding:0 12px;font-size:11px;gap:6px}.quick-save-button:disabled{opacity:.45;transform:none}
 @media(max-width:720px){.quick-work-actions{justify-content:flex-start}.quick-save-button{order:-1}}
 .question-order-actions{display:inline-flex;align-items:center;gap:5px}.question-order-button{width:28px;height:28px;padding:0;border:1px solid #dce5de;border-radius:7px;background:#fff;color:#365e50;font-size:15px;line-height:1}.question-order-button:hover:not(:disabled){background:#edf4ef;border-color:#a8c0af}.question-order-button:disabled{opacity:.35;cursor:not-allowed}
+.folder-header-actions{display:flex;align-items:center;gap:9px;flex:none}
+@media(max-width:700px){.folder-header-actions{width:100%;justify-content:flex-start}.page-heading:has(.folder-header-actions){align-items:flex-start;flex-direction:column}}
