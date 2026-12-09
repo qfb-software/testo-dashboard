@@ -338,7 +338,19 @@ function formDraftSnapshot(node: Node) { return JSON.stringify({ title: effectiv
 function hasUnsavedFormChanges(node: Node) { return savedFormDrafts.value[node.id] !== formDraftSnapshot(node) }
 async function updateNodeTitle(node: Node, event: Event) { const value = (event.target as HTMLInputElement).value; if (selectedBranch.value && assigned.value.includes(node.id)) { if (!savedAssigned.value.includes(node.id)) { error.value = 'Formu düzenlemek için önce seçili şubeye ekleyin.'; return } const current = { title: effectiveTitle(node), fields: cloneFields(effectiveFields(node)) }; current.title = value; branchOverrides.value[node.id] = current; await saveFields(node) } else { node.title = value; await saveFields(node) } }
 async function createBranch() { try { const item = await api<Branch>('/admin/branches', { method: 'POST', body: JSON.stringify(branchDraft.value) }); allBranches.value.push(item); branches.value.push(item); branchDraft.value = { name: '', country_code: 'TR', timezone: 'Europe/Istanbul' }; success.value = 'Şube oluşturuldu.' } catch (e: any) { error.value = e.message } }
-function editBranch(branch: Branch) { branchEdit.value = { ...branch, shift_schedule: { '1. Vardiya': { start: '00:00', end: '12:00' }, '2. Vardiya': { start: '12:00', end: '00:00' }, ...(structuredClone(branch.shift_schedule || {})) } } }
+function editBranch(branch: Branch) {
+  const schedule = Object.fromEntries(
+    Object.entries(branch.shift_schedule || {}).map(([shift, hours]) => [shift, { ...hours }]),
+  )
+  branchEdit.value = {
+    ...branch,
+    shift_schedule: {
+      '1. Vardiya': { start: '00:00', end: '12:00' },
+      '2. Vardiya': { start: '12:00', end: '00:00' },
+      ...schedule,
+    },
+  }
+}
 function cancelBranchEdit() { branchEdit.value = null }
 async function saveBranchEdit() { if (!branchEdit.value) return; try { const updated = await api<Branch>(`/admin/branches/${branchEdit.value.id}`, { method: 'PUT', body: JSON.stringify({ name: branchEdit.value.name, country_code: branchEdit.value.country_code, timezone: branchEdit.value.timezone, shift_schedule: branchEdit.value.shift_schedule }) }); allBranches.value = allBranches.value.map(branch => branch.id === updated.id ? updated : branch); branches.value = branches.value.map(branch => branch.id === updated.id ? updated : branch); branchEdit.value = null; success.value = 'Şube bilgileri güncellendi.' } catch (e: any) { error.value = e.message } }
 async function toggleBranchActive(branch: Branch) { try { const updated = await api<Branch>(`/admin/branches/${branch.id}`, { method: 'PUT', body: JSON.stringify({ active: !branch.active }) }); allBranches.value = allBranches.value.map(item => item.id === updated.id ? updated : item); branches.value = updated.active ? [...branches.value.filter(item => item.id !== updated.id), updated].sort((a, b) => a.name.localeCompare(b.name, 'tr')) : branches.value.filter(item => item.id !== updated.id); success.value = updated.active ? 'Şube aktifleştirildi.' : 'Şube pasife alındı; kayıtları korundu.' } catch (e: any) { error.value = e.message } }
