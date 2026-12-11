@@ -420,7 +420,7 @@ function hasEnglishTranslation(node: Node) {
   const translation = branchOverrides.value[node.id]?.translations?.EN
   return Boolean(
     translation?.title?.trim()
-    || translation?.fields?.some(field => field.label?.trim() || field.help_text?.trim()),
+    || translation?.fields?.some(field => field.label?.trim() || field.help_text?.trim() || field.options?.some(option => option?.trim())),
   )
 }
 async function saveTranslation(node: Node) {
@@ -440,13 +440,19 @@ function ensureEnglishTranslation(node: Node) {
   const saved = englishDrafts.value[node.id] || branchOverrides.value[node.id]?.translations?.EN
   const fields = baseFields.map(field => {
     const translated = saved?.fields?.find(item => item.id === field.id)
-    return { ...field, label: translated?.label || '', help_text: translated?.help_text || '' }
+    return { ...field, label: translated?.label || '', help_text: translated?.help_text || '', options: field.options?.map((_, index) => translated?.options?.[index] || '') }
   })
   const value = { title: saved?.title || '', fields }
   englishDrafts.value[node.id] = value
   return value
 }
 function englishQuestion(node: Node, index: number): Field { return englishDrafts.value[node.id]?.fields[index] || { id: '', label: '', type: 'text', required: false } }
+function setEnglishOption(field: Field, optionIndex: number, event: Event) {
+  const input = event.target as HTMLInputElement
+  const options = [...(field.options || [])]
+  options[optionIndex] = input.value
+  field.options = options
+}
 function cloneTranslation(value: { title: string; fields: Field[] }) { return { title: value.title || '', fields: cloneFields(value.fields) } }
 async function saveEnglishFields(node: Node) { translationDraft.value = cloneTranslation(ensureEnglishTranslation(node)); await saveTranslation(node) }
 async function updateAssignedShift(node: Node, shift: string, event: Event) {
@@ -798,4 +804,4 @@ onMounted(() => load())
       </div>
     </section>
   </div>
-<div v-if="showTranslationModal" class="modal-backdrop" @click.self="showTranslationModal = false"><section class="modal-card branch-form-modal translation-modal" role="dialog" aria-modal="true" aria-labelledby="translationTitle"><button type="button" class="modal-close" aria-label="Kapat" @click="showTranslationModal = false">×</button><p class="eyebrow">FORM ÇEVİRİSİ</p><h2 id="translationTitle">Soruları gözden geçir</h2><p class="modal-help">Türkçe kaynak sorular korunur. İngilizce çeviriler “English” seçildiğinde yurt dışı şube tabletlerinde gösterilir. Metinleri kaydetmeden önce düzenleyebilirsiniz.</p><label>Form adı<input v-model="translationDraft.title"></label><div v-for="(field, index) in translationDraft.fields" :key="field.id" class="translation-field"><b>{{ String(index + 1).padStart(2, '0') }} · {{ effectiveFields(nodes.find(item => item.id === selectedFormId) || { fields: [] } as any)[index]?.label || field.id }}</b><label>Çevrilmiş soru<input v-model="field.label"></label><label v-if="field.help_text">Çevrilmiş talimat<textarea v-model="field.help_text" rows="2"></textarea></label></div><div class="branch-form-modal-actions"><button type="button" class="outline-button" @click="showTranslationModal = false">Vazgeç</button><button class="primary" type="button" @click="selectedFormId && nodes.find(item => item.id === selectedFormId) && saveTranslation(nodes.find(item => item.id === selectedFormId)!)">Çeviriyi kaydet</button></div></section></div></template>
+<div v-if="showTranslationModal" class="modal-backdrop" @click.self="showTranslationModal = false"><section class="modal-card branch-form-modal translation-modal" role="dialog" aria-modal="true" aria-labelledby="translationTitle"><button type="button" class="modal-close" aria-label="Kapat" @click="showTranslationModal = false">×</button><p class="eyebrow">FORM ÇEVİRİSİ</p><h2 id="translationTitle">Soruları gözden geçir</h2><p class="modal-help">Türkçe kaynak sorular korunur. İngilizce çeviriler “English” seçildiğinde yurt dışı şube tabletlerinde gösterilir. Metinleri kaydetmeden önce düzenleyebilirsiniz.</p><label>Form adı<input v-model="translationDraft.title"></label><div v-for="(field, index) in translationDraft.fields" :key="field.id" class="translation-field"><b>{{ String(index + 1).padStart(2, '0') }} · {{ effectiveFields(nodes.find(item => item.id === selectedFormId) || { fields: [] } as any)[index]?.label || field.id }}</b><label>Çevrilmiş soru<input v-model="field.label"></label><label v-if="field.help_text">Çevrilmiş talimat<textarea v-model="field.help_text" rows="2"></textarea></label><div v-for="(option, optionIndex) in field.options || []" :key="`${field.id}-option-${optionIndex}`" class="translation-option"><label>Seçenek {{ optionIndex + 1 }} ({{ effectiveFields(nodes.find(item => item.id === selectedFormId) || { fields: [] } as any)[index]?.options?.[optionIndex] || '' }})<input :value="option" @input="setEnglishOption(field, optionIndex, $event)"></label></div></div><div class="branch-form-modal-actions"><button type="button" class="outline-button" @click="showTranslationModal = false">Vazgeç</button><button class="primary" type="button" @click="selectedFormId && nodes.find(item => item.id === selectedFormId) && saveTranslation(nodes.find(item => item.id === selectedFormId)!)">Çeviriyi kaydet</button></div></section></div></template>
