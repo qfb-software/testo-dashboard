@@ -23,7 +23,7 @@ const fieldSaveState = ref<Record<number, 'saving' | 'saved' | 'error'>>({})
 const savedFormDrafts = ref<Record<number, string>>({})
 const fieldSaveQueues = new Map<number, Promise<void>>()
 const login = ref({ email: '', password: '' }), user = ref<any>(null)
-const branches = ref<Branch[]>([]), allBranches = ref<Branch[]>([]), nodes = ref<Node[]>([]), documents = ref<any[]>([]), report = ref<any>(null)
+const branches = ref<Branch[]>([]), allBranches = ref<Branch[]>([]), nodes = ref<Node[]>([]), documents = ref<any[]>([]), report = ref<any>(null), monthlyReport = ref<any>(null)
 const users = ref<any[]>([])
 const products = ref<Product[]>([])
 const measurementMethods = ref<MeasurementMethod[]>([])
@@ -34,6 +34,8 @@ const editingProductId = ref<number | null>(null)
 const productSearch = ref('')
 const filteredProducts = computed(() => products.value.filter(product => `${product.name} ${product.category || ''}`.toLocaleLowerCase('tr-TR').includes(productSearch.value.toLocaleLowerCase('tr-TR'))))
 const branchDraft = ref({ name: '', country_code: 'TR', branch_type: 'domestic' as Branch['branch_type'], timezone: 'Europe/Istanbul' }), branchEdit = ref<Branch | null>(null), reportDate = ref(new Date().toLocaleDateString('en-CA'))
+const reportView = ref<'daily' | 'monthly'>('daily'), monthlyBusy = ref(false)
+const reportMonth = ref(`${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`)
 const showTranslationModal = ref(false), translationDraft = ref<{ title: string; fields: Field[] }>({ title: '', fields: [] }), translationBusy = ref(false)
 const englishDrafts = ref<Record<number, { title: string; fields: Field[] }>>({})
 const folderTranslations = ref<Record<number, string>>({}), folderTranslationBusyId = ref<number | null>(null)
@@ -326,9 +328,44 @@ async function showFormLibrary() {
 function toggleFolder(id: number) { collapsedFolders.value = collapsedFolders.value.includes(id) ? collapsedFolders.value.filter(folderId => folderId !== id) : [...collapsedFolders.value, id] }
 const archivedCount = computed(() => nodes.value.filter(n => n.type === 'folder' && n.metadata?.version_status === 'archived').length)
 const reportShift = ref('1. Vardiya'), reportBranchId = ref<number | ''>('')
-const shiftReportBranches = computed(() => (report.value?.branches || []).filter((b: any) => !reportBranchId.value || b.branch_id === reportBranchId.value).map((b: any) => ({ ...b, forms: b.forms.filter((f: any) => !f.shifts?.length || f.shifts.includes(reportShift.value)).map((f: any) => { const entry = f.submissions_by_shift?.[reportShift.value] || null; const history = f.submission_history_by_shift?.[reportShift.value] || []; const current = entry ? { ...entry, answer_rows: (f.submission?.answer_rows || []).map((row: any) => ({ ...row, value: entry.answers?.[row.id] ?? null, note: entry.notes?.[row.id] ?? null, measurement_method: entry.answers?.__measurement_methods?.[row.id] ?? null })) } : null; const entries = history.map((item: any) => ({ ...item, answer_rows: item.answer_rows || [] })); if (current && !entries.some((item: any) => current.id != null ? String(item.id) === String(current.id) : item.submitted_at === current.submitted_at)) entries.push(current); entries.sort((a: any, b: any) => new Date(b.submitted_at || 0).getTime() - new Date(a.submitted_at || 0).getTime()); return { ...f, submission_history: history, submission_entries: entries, submission: current } }).filter((f: any) => f.form_mode !== 'optional' || f.submission) })))
+const shiftReportBranches = computed(() => (report.value?.branches || []).filter((b: any) => !reportBranchId.value || b.branch_id === reportBranchId.value).map((b: any) => ({ ...b, forms: b.forms.filter((f: any) => !f.shifts?.length || f.shifts.includes(reportShift.value)).map((f: any) => { const entry = f.submissions_by_shift?.[reportShift.value] || null; const history = f.submission_history_by_shift?.[reportShift.value] || []; const current = entry ? { ...entry, answer_rows: (f.submission?.answer_rows || []).map((row: any) => ({ ...row, value: entry.answers?.[row.id] ?? null, note: entry.notes?.[row.id] ?? null, measurement_method: entry.answers?.__measurement_methods?.[row.id] ?? null })) } : null; const entries = history.map((item: any) => ({ ...item, answer_rows: item.answer_rows || [] })); if (current && !entries.some((item: any) => current.id != null ? String(item.id) === String(current.id) : item.submitted_at === current.submitted_at)) entries.push(current); entries.sort((a: any, b: any) => new Date(b.submitted_at || 0).getTime() - new Date(a.submitted_at || 0).getTime()); return { ...f, submission_history: history, submission_entries: entries, submission: current } }) })))
+function reportCategoryForForm(formId: number): string {
+  const form = nodes.value.find(node => node.id === formId && node.type === 'form')
+  const seen = new Set<number>()
+  let parentId = form?.parent_id ?? null
+  let rootFolder: Node | undefined
+  while (parentId !== null && !seen.has(parentId)) {
+    seen.add(parentId)
+    const parent = nodes.value.find(node => node.id === parentId && node.type === 'folder')
+    if (!parent) break
+    rootFolder = parent
+    parentId = parent.parent_id
+  }
+  return rootFolder?.title || form?.metadata?.category || form?.metadata?.tablet_group || 'Genel'
+}
+const reportCategoryGroups = computed(() => {
+  const groups = new Map<string, { name: string; branches: any[] }>()
+  for (const branch of shiftReportBranches.value) {
+    const branchGroups = new Map<string, any[]>()
+    for (const form of branch.forms) {
+      const name = reportCategoryForForm(form.id)
+      const forms = branchGroups.get(name) || []
+      forms.push(form)
+      branchGroups.set(name, forms)
+    }
+    for (const [name, forms] of branchGroups) {
+      let group = groups.get(name)
+      if (!group) {
+        group = { name, branches: [] }
+        groups.set(name, group)
+      }
+      group.branches.push({ ...branch, forms })
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr'))
+})
 const overviewShiftBranches = computed(() => (report.value?.branches || []).map((branch: any) => { const forms = branch.forms.filter((form: any) => form.form_mode !== 'optional' && (!form.shifts?.length || form.shifts.includes(reportShift.value))); const done = forms.filter((form: any) => form.submissions_by_shift?.[reportShift.value]).length; return { id: branch.branch_id, name: branch.branch, total: forms.length, done } }))
-function openShiftReport(id: number) { reportBranchId.value = id; active.value = 'reports'; loadReport() }
+function openShiftReport(id: number) { reportBranchId.value = id; reportView.value = 'daily'; active.value = 'reports'; loadReport() }
 const completedCount = computed(() => shiftReportBranches.value.reduce((sum: number, b: any) => sum + b.forms.filter((f: any) => f.form_mode !== 'optional' && f.submission).length, 0))
 const requiredCount = computed(() => shiftReportBranches.value.reduce((sum: number, b: any) => sum + b.forms.filter((f: any) => f.form_mode !== 'optional').length, 0))
 const submittedFormCount = computed(() => shiftReportBranches.value.reduce((sum: number, branch: any) => sum + branch.forms.filter((form: any) => form.submission).length, 0))
@@ -337,6 +374,7 @@ const riskyFormCount = computed(() => shiftReportBranches.value.reduce((sum: num
 function branchRequiredStats(branch: any) { const forms = branch.forms.filter((form: any) => form.form_mode !== 'optional'); const completed = forms.filter((form: any) => form.submission).length; return { completed, total: forms.length, percent: forms.length ? Math.round(completed / forms.length * 100) : 0 } }
 function reportAnswerCount(form: any) { return form.submission?.answer_rows.filter((answer: any) => answer.value !== null && answer.value !== '').length || 0 }
 function reportRiskCount(form: any) { return form.submission?.answer_rows.filter((answer: any) => isCritical(answer) || isRisky(answer)).length || 0 }
+function reportRiskAnswers(form: any) { return (form.submission?.answer_rows || []).filter((answer: any) => isCritical(answer) || isRisky(answer)) }
 function reportSubmissionNumber(form: any, index: unknown) { return (form.submission_entries?.length || 1) - Number(index) }
 function reportTime(value?: string | null) { return value ? new Date(value).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—' }
 
@@ -531,7 +569,7 @@ async function downloadFormTemplate(node: Node) {
   const fields = effectiveFields(node)
   const questionRows = fields.length ? excelRows(fields) : [['soru_1', 'Örnek soru', 'Evet/Hayır', 'Evet', '', '', '', '']]
   const guides = [
-    ['Testo form soru şablonu'],
+    ['SafeCheck form soru şablonu'],
     ['Mevcut satırları düzenleyebilir veya yeni satırlar ekleyebilirsiniz. Soru ID boş bırakılırsa otomatik oluşturulur.'],
     ['Cevap türü: Metin, Sayı, Tarih, Sıcaklık, Evet/Hayır veya Seçenekli'],
     ['Zorunlu: Evet/Hayır'],
@@ -544,7 +582,7 @@ async function downloadFormTemplate(node: Node) {
   ]
   const blob = await writeXlsxFile(data).toBlob()
   const url = URL.createObjectURL(blob), link = document.createElement('a')
-  link.href = url; link.download = `testo-form-${node.title.toLocaleLowerCase('tr-TR').replace(/[^a-z0-9]+/g, '-')}-sablon.xlsx`; link.click()
+  link.href = url; link.download = `safecheck-form-${node.title.toLocaleLowerCase('tr-TR').replace(/[^a-z0-9]+/g, '-')}-sablon.xlsx`; link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 function parseExcelBoolean(value: unknown) { const normalized = String(value ?? '').trim().toLocaleLowerCase('tr-TR'); return ['evet', 'yes', 'true', '1', 'zorunlu'].includes(normalized) }
@@ -679,6 +717,33 @@ function isRisky(row: any) {
   return Number.isFinite(value) && ((row.warning_min != null && value < Number(row.warning_min)) || (row.warning_max != null && value > Number(row.warning_max)))
 }
 async function loadReport() { try { report.value = await api(`/reports?date=${reportDate.value}`) } catch (e: any) { error.value = e.message } }
+async function loadMonthlyReport() {
+  monthlyBusy.value = true
+  monthlyReport.value = null
+  try {
+    const params = new URLSearchParams({ month: reportMonth.value })
+    if (reportBranchId.value) params.set('branch_id', String(reportBranchId.value))
+    monthlyReport.value = await api(`/reports/monthly?${params.toString()}`)
+  } catch (e: any) { error.value = e.message } finally { monthlyBusy.value = false }
+}
+function selectReportView(view: 'daily' | 'monthly') {
+  reportView.value = view
+  if (view === 'monthly') void loadMonthlyReport()
+  else void loadReport()
+}
+function reportMonthLabel(value: string) {
+  const [yearPart, monthPart] = value.split('-')
+  const year = Number(yearPart), month = Number(monthPart)
+  if (!Number.isFinite(year) || month < 1 || month > 12) return value
+  return new Date(year, month - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })
+}
+function completionChangeText(change: number | null) {
+  if (change === null) return 'Önceki ay verisi yok'
+  if (change > 0) return `${change.toLocaleString('tr-TR')} puan yükseldi`
+  if (change < 0) return `${Math.abs(change).toLocaleString('tr-TR')} puan düştü`
+  return 'Değişmedi'
+}
+function completionChangeClass(change: number | null) { return change === null ? 'is-neutral' : change > 0 ? 'is-up' : change < 0 ? 'is-down' : 'is-neutral' }
 async function uploadDocument() {
   if (!upload.value) return
   const data = new FormData(); data.set('title', uploadTitle.value || upload.value.name); data.set('file', upload.value)
@@ -728,31 +793,31 @@ async function deleteProduct(product: Product) {
   try { await api(`/admin/products/${product.id}`, { method: 'DELETE' }); await loadProducts(); success.value = 'Ürün silindi.' }
   catch (e: any) { error.value = e.message }
 }
-async function exportReport() { try { const params = new URLSearchParams({ date: reportDate.value, shift: reportShift.value }); if (reportBranchId.value) params.set('branch_id', String(reportBranchId.value)); await download(`/reports/pdf?${params.toString()}`, `testo-gunluk-rapor-${reportDate.value}-${reportShift.value === '1. Vardiya' ? 'vardiya-1' : 'vardiya-2'}.pdf`) } catch (e: any) { error.value = e.message } }
+async function exportReport() { try { const params = new URLSearchParams({ date: reportDate.value, shift: reportShift.value }); if (reportBranchId.value) params.set('branch_id', String(reportBranchId.value)); await download(`/reports/pdf?${params.toString()}`, `safecheck-gunluk-rapor-${reportDate.value}-${reportShift.value === '1. Vardiya' ? 'vardiya-1' : 'vardiya-2'}.pdf`) } catch (e: any) { error.value = e.message } }
 function answerText(value: unknown) { if (value === null || value === undefined || value === '') return 'Cevap yok'; if (typeof value === 'boolean') return value ? 'Evet' : 'Hayır'; if (Array.isArray(value)) return value.map(String).join(', '); return String(value) }
 const editingUser = ref<any>(null)
 function editUser(person: any) { editingUser.value = { id: person.id, name: person.name, email: person.email, role: person.role, active: !!person.active, branch_ids: [...(person.branch_ids || [])], notify_missing_forms: !!person.notify_missing_forms, password: '' } }
 async function saveUser() { if (!editingUser.value) return; try { await api(`/admin/users/${editingUser.value.id}`, { method: 'PUT', body: JSON.stringify(editingUser.value) }); editingUser.value = null; await loadUsers(); success.value = 'Kullanıcı güncellendi.' } catch (e: any) { error.value = e.message } }
 async function deleteUser(person: any) { if (!window.confirm(`“${person.name}” kullanıcısı silinsin mi?`)) return; try { await api(`/admin/users/${person.id}`, { method: 'DELETE' }); await loadUsers(); success.value = 'Kullanıcı silindi.' } catch (e: any) { error.value = e.message } }
 async function createUser() { try { await api('/admin/users', { method: 'POST', body: JSON.stringify(newUser.value) }); success.value = 'Kullanıcı oluşturuldu.'; await loadUsers(); newUser.value = { name: '', email: '', password: '', role: 'branch_user', branch_ids: [], notify_missing_forms: true } } catch (e: any) { error.value = e.message } }
-function visit(section: string) { active.value = section === 'forms' ? 'forms_advanced' : section; clearMessages(); if (section === 'forms' || section === 'forms_advanced') { treeView.value = 'branches'; loadNodes(); loadProducts(); loadMeasurementMethods() }; if (section === 'products') loadProducts(); if (section === 'measurement-methods') loadMeasurementMethods(); if (section === 'library') loadDocuments(); if (section === 'reports') loadReport(); if (section === 'team') loadUsers() }
+function visit(section: string) { active.value = section === 'forms' ? 'forms_advanced' : section; clearMessages(); if (section === 'forms' || section === 'forms_advanced') { treeView.value = 'branches'; loadNodes(); loadProducts(); loadMeasurementMethods() }; if (section === 'products') loadProducts(); if (section === 'measurement-methods') loadMeasurementMethods(); if (section === 'library') loadDocuments(); if (section === 'reports') reportView.value === 'monthly' ? loadMonthlyReport() : loadReport(); if (section === 'team') loadUsers() }
 onMounted(() => load())
 </script>
 
 <template>
   <main v-if="!tokenReady" class="login-screen">
-    <section class="login-card"><div class="brand-mark">T<span>.</span></div><p class="eyebrow">TESTO · OPERASYON PLATFORMU</p><h1>Günlük operasyon,<br><em>kontrol altında.</em></h1><p class="muted">Şubelerinizin formlarını, eğitimlerini ve günlük sonuçlarını tek yerden yönetin.</p>
+    <section class="login-card"><img class="brand-logo brand-logo--login" src="/safecheck-logo.png" alt="SafeCheck"><p class="eyebrow">SAFECHECK · OPERASYON PLATFORMU</p><h1>Günlük operasyon,<br><em>kontrol altında.</em></h1><p class="muted">Şubelerinizin formlarını, eğitimlerini ve günlük sonuçlarını tek yerden yönetin.</p>
       <form class="login-form" @submit.prevent="signIn"><label>E-posta<input v-model="login.email" type="email" autocomplete="username" placeholder="ad@isletme.com" required></label><label>Şifre<input v-model="login.password" type="password" autocomplete="current-password" required></label><p v-if="error" class="notice error">{{ error }}</p><button class="primary wide" :disabled="busy">{{ busy ? 'Giriş yapılıyor…' : 'Panele giriş yap' }} <span>→</span></button></form>
       <small class="muted">Güvenli şube erişimi · Günlük form kayıtları</small>
     </section><aside class="login-art"><span class="art-stamp">SAHA<br>OPERASYONLARI</span><div><p>HER ŞUBEDE</p><h2>Aynı standart.<br><em>Net bir görünüm.</em></h2><span>Formlar · Eğitim · Günlük rapor</span></div></aside>
   </main>
 
   <div v-else class="app-shell">
-    <aside class="sidebar"><a class="brand" href="#" @click.prevent="visit('overview')"><span class="brand-mark">T<span>.</span></span><span><b>TESTO</b><small>OPERASYON PANELİ</small></span></a><div class="workspace-label">ÇALIŞMA ALANI</div><nav><button v-for="item in sections" :key="item.id" :class="['nav-link', { selected: active === item.id || (item.id === 'forms' && active === 'forms_advanced') }]" @click="visit(item.id)"><span class="nav-icon">{{ item.icon }}</span>{{ item.name }}<span v-if="item.id === 'reports'" class="nav-dot"></span></button></nav><div class="sidebar-bottom"><div class="system-status"><i></i><span>Sistem hazır<small>Son senkronizasyon şimdi</small></span></div><button class="profile" @click="logout"><span class="avatar">{{ (user?.name || 'T')[0] }}</span><span><b>{{ user?.name || 'Yönetici' }}</b><small>{{ user?.role === 'admin' || user?.role === 'super_admin' ? 'Yönetici' : user?.role === 'branch_admin' ? 'Şube yöneticisi' : 'Şube kullanıcısı' }}</small></span><span class="exit">↗</span></button></div></aside>
-    <section class="workspace"><header class="topbar"><div><span class="breadcrumb">TESTO <i>/</i></span><strong>{{ title }}</strong></div><div class="top-actions"><span class="today">{{ new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' }) }}</span><button class="icon-button" aria-label="Yenile" @click="load">↻</button><span class="avatar small">{{ (user?.name || 'T')[0] }}</span></div></header>
+    <aside class="sidebar"><a class="brand" href="#" @click.prevent="visit('overview')"><span class="brand-logo-symbol" role="img" aria-label="SafeCheck logosu"></span><span class="brand-name"><b>SafeCheck</b><small>OPERASYON PANELİ</small></span></a><div class="workspace-label">ÇALIŞMA ALANI</div><nav><button v-for="item in sections" :key="item.id" :class="['nav-link', { selected: active === item.id || (item.id === 'forms' && active === 'forms_advanced') }]" @click="visit(item.id)"><span class="nav-icon">{{ item.icon }}</span>{{ item.name }}<span v-if="item.id === 'reports'" class="nav-dot"></span></button></nav><div class="sidebar-bottom"><div class="system-status"><i></i><span>Sistem hazır<small>Son senkronizasyon şimdi</small></span></div><button class="profile" @click="logout"><span class="avatar">{{ (user?.name || 'T')[0] }}</span><span><b>{{ user?.name || 'Yönetici' }}</b><small>{{ user?.role === 'admin' || user?.role === 'super_admin' ? 'Yönetici' : user?.role === 'branch_admin' ? 'Şube yöneticisi' : 'Şube kullanıcısı' }}</small></span><span class="exit">↗</span></button></div></aside>
+    <section class="workspace"><header class="topbar"><div><span class="breadcrumb">SAFECHECK <i>/</i></span><strong>{{ title }}</strong></div><div class="top-actions"><span class="today">{{ new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' }) }}</span><button class="icon-button" aria-label="Yenile" @click="load">↻</button><span class="avatar small">{{ (user?.name || 'T')[0] }}</span></div></header>
       <div class="content"><div v-if="error" class="notice error"><span>!</span>{{ error }}<button @click="error = ''">×</button></div><div v-if="success" class="notice success"><span>✓</span>{{ success }}<button @click="success = ''">×</button></div>
 
-        <template v-if="active === 'overview'"><div class="page-heading"><div><p class="eyebrow">OPERASYON MERKEZİ</p><h1>Günaydın, {{ user?.name?.split(' ')[0] || 'ekip' }}.</h1><p class="muted">Bugünün şube kontrolünü ve tamamlanma durumunu buradan takip edin.</p></div><button class="primary" @click="visit('reports')">Günlük raporu aç <span>→</span></button></div><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>AKTİF ŞUBELER</span><span class="stat-icon sage">⌖</span></div><strong>{{ branches.length }}</strong><small>Operasyon kapsamındaki şubeler</small></article><article class="stat-card"><div class="stat-top"><span>TANIMLI FORMLAR</span><span class="stat-icon amber">☷</span></div><strong>{{ allForms.length || '—' }}</strong><small>Merkezden yönetilen form şablonları</small></article><article class="stat-card"><div class="stat-top"><span>EĞİTİM KAYNAKLARI</span><span class="stat-icon blue">▤</span></div><strong>{{ documents.length || '—' }}</strong><small>Ekibin erişebildiği dokümanlar</small></article></div><div class="dashboard-grid"><section class="panel branch-panel"><div class="panel-head"><div><p class="eyebrow">ŞUBE AĞI</p><h2>Şubeleriniz</h2></div><button class="text-button" @click="visit('branches')">Tüm şubeler <span>→</span></button></div><div v-if="branches.length" class="branch-list"><div v-for="(branch, i) in branches.slice(0, 5)" :key="branch.id" class="branch-row"><span class="branch-number">{{ String(i + 1).padStart(2, '0') }}</span><div class="branch-avatar">{{ branch.name.slice(0, 1) }}</div><div class="branch-copy"><b>{{ branch.name }}</b><small>{{ branch.timezone.replaceAll('_', ' ') }}</small></div><span class="live-pill"><i></i> Aktif</span></div></div><div v-else class="empty-state">İlk şubenizi ekleyerek başlayın.<button class="text-button" @click="visit('branches')">Şube ekle →</button></div></section><section class="panel focus-panel"><span class="focus-kicker">BUGÜNÜN ODAĞI</span><div class="focus-symbol">✳</div><h2>Her form,<br>bir standardı korur.</h2><p>Şubelerinizde günlük kontrol akışını tanımlayın. Eksik formlar, yetkili kişilere gün sonunda otomatik hatırlatılır.</p><button class="light-button" @click="visit('forms')">Form akışını düzenle <span>→</span></button></section></div><section class="panel shift-overview"><div class="panel-head"><div><p class="eyebrow">VARDİYA TAKİBİ</p><h2>Zorunlu form durumu</h2><p class="muted">Şubeye dokunarak vardiya raporunu açın.</p></div><select v-model="reportShift" aria-label="Vardiya seçin"><option>1. Vardiya</option><option>2. Vardiya</option></select></div><div class="shift-cards"><button v-for="item in overviewShiftBranches" :key="item.id" class="shift-card" @click="openShiftReport(item.id)"><span class="shift-donut" :style="{ background: `conic-gradient(#4f8a68 ${item.total ? item.done / item.total * 100 : 0}%, #e4ece6 0)` }"><span>{{ item.done }}/{{ item.total }}</span></span><span><b>{{ item.name }}</b><small>{{ item.done }} tamamlandı · {{ item.total - item.done }} eksik</small><small v-if="!item.total">Bu vardiyada zorunlu form yok</small></span><span>›</span></button><p v-if="!overviewShiftBranches.length" class="muted">Gösterilecek aktif şube yok.</p></div></section></template>
+        <template v-if="active === 'overview'"><div class="page-heading"><div><p class="eyebrow">OPERASYON MERKEZİ</p><h1>Günaydın, {{ user?.name?.split(' ')[0] || 'ekip' }}.</h1><p class="muted">Bugünün şube kontrolünü ve tamamlanma durumunu buradan takip edin.</p></div><button class="primary" @click="visit('reports')">Günlük raporu aç <span>→</span></button></div><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>AKTİF ŞUBELER</span><span class="stat-icon sage">⌖</span></div><strong>{{ branches.length }}</strong><small>Operasyon kapsamındaki şubeler</small></article><article class="stat-card"><div class="stat-top"><span>TANIMLI FORMLAR</span><span class="stat-icon amber">☷</span></div><strong>{{ allForms.length || '—' }}</strong><small>Merkezden yönetilen form şablonları</small></article><article class="stat-card"><div class="stat-top"><span>EĞİTİM KAYNAKLARI</span><span class="stat-icon blue">▤</span></div><strong>{{ documents.length || '—' }}</strong><small>Ekibin erişebildiği dokümanlar</small></article></div><div class="dashboard-grid"><section class="panel branch-panel"><div class="panel-head"><div><p class="eyebrow">ŞUBE AĞI</p><h2>Şubeleriniz</h2></div><button class="text-button" @click="visit('branches')">Tüm şubeler <span>→</span></button></div><div v-if="branches.length" class="branch-list"><div v-for="(branch, i) in branches.slice(0, 5)" :key="branch.id" class="branch-row"><span class="branch-number">{{ String(i + 1).padStart(2, '0') }}</span><div class="branch-avatar">{{ branch.name.slice(0, 1) }}</div><div class="branch-copy"><b>{{ branch.name }}</b><small>{{ branch.timezone.replaceAll('_', ' ') }}</small></div><span class="live-pill"><i></i> Aktif</span></div></div><div v-else class="empty-state">İlk şubenizi ekleyerek başlayın.<button class="text-button" @click="visit('branches')">Şube ekle →</button></div></section><section class="panel focus-panel"><span class="focus-kicker">BUGÜNÜN ODAĞI</span><div class="focus-symbol">✳</div><h2>Her form,<br>bir standardı korur.</h2><p>Şubelerinizde günlük kontrol akışını tanımlayın. Eksik formlar, yetkili kişilere gün sonunda otomatik hatırlatılır.</p><button class="light-button" @click="visit('forms')">Form akışını düzenle <span>→</span></button></section></div><section class="panel shift-overview"><div class="panel-head"><div><p class="eyebrow">VARDİYA TAKİBİ</p><h2>Zorunlu form durumu</h2><p class="muted">Şubeye dokunarak vardiya raporunu açın.</p></div><select v-model="reportShift" aria-label="Vardiya seçin"><option>1. Vardiya</option><option>2. Vardiya</option></select></div><div class="shift-cards"><button v-for="item in overviewShiftBranches" :key="item.id" class="shift-card" @click="openShiftReport(item.id)"><span class="shift-donut" :style="{ background: `conic-gradient(#c18a1d ${item.total ? item.done / item.total * 100 : 0}%, #e9e2d4 0)` }"><span>{{ item.done }}/{{ item.total }}</span></span><span><b>{{ item.name }}</b><small>{{ item.done }} tamamlandı · {{ item.total - item.done }} eksik</small><small v-if="!item.total">Bu vardiyada zorunlu form yok</small></span><span>›</span></button><p v-if="!overviewShiftBranches.length" class="muted">Gösterilecek aktif şube yok.</p></div></section></template>
 
         <template v-else-if="active === 'branches'">
           <div class="page-heading"><div><p class="eyebrow">YAPI VE ERİŞİM</p><h1>Şubeler</h1><p class="muted">Şubeleri düzenleyin, kullanıma açın veya pasife alıp kayıtlarını koruyun.</p></div></div>
@@ -800,22 +865,80 @@ onMounted(() => load())
         <template v-else-if="active === 'library'"><div class="page-heading"><div><p class="eyebrow">BİLGİ PAYLAŞIMI</p><h1>Eğitim kütüphanesi</h1><p class="muted">El kitapları, yönergeler ve görsel eğitim kaynakları. Şube kullanıcıları içerikleri görüntüler, düzenleyemez.</p></div></div><div class="split-layout"><section class="panel"><div class="panel-head"><div><p class="eyebrow">YAYINLANAN KAYNAKLAR</p><h2>{{ documents.length }} doküman</h2></div></div><div v-for="doc in documents" :key="doc.id" class="document-row"><span class="doc-type">{{ doc.mime_type.includes('pdf') ? 'PDF' : doc.mime_type.includes('image') ? 'IMG' : 'DOC' }}</span><span class="doc-copy"><b>{{ doc.title }}</b><small>{{ doc.original_name }} · {{ new Date(doc.created_at).toLocaleDateString('tr-TR') }}</small></span><button class="outline-button" @click="getDocument(doc)">Görüntüle ↗</button></div><div v-if="!documents.length" class="empty-state">Kütüphaneye henüz doküman eklenmemiş.</div></section><form class="panel form-panel" @submit.prevent="uploadDocument"><p class="eyebrow">YENİ KAYNAK</p><h2>Doküman ekle</h2><label>Görünen başlık<input v-model="uploadTitle" placeholder="Dosya adı kullanılabilir"></label><label>Dosya<input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp" @change="upload = ($event.target as HTMLInputElement).files?.[0] || null"></label><small class="helper-copy">PDF, Word veya görsel · En fazla 25 MB</small><button class="primary wide" :disabled="!upload">Kütüphaneye yükle <span>↑</span></button></form></div></template>
 
         <template v-else-if="active === 'reports'">
-          <div class="page-heading"><div><p class="eyebrow">GÜNLÜK TAKİP</p><h1>Şube raporları</h1><p class="muted">Form cevaplarının ve tamamlanma durumunun şube bazlı dökümü.</p></div></div>
-          <div class="report-toolbar panel"><label>Rapor tarihi<input v-model="reportDate" type="date" @change="loadReport"></label><label>Şube<select v-model="reportBranchId"><option value="">Tüm şubeler</option><option v-for="b in report?.branches || []" :key="b.branch_id" :value="b.branch_id">{{ b.branch }}</option></select></label><label>Vardiya<select v-model="reportShift"><option>1. Vardiya</option><option>2. Vardiya</option></select></label><button class="primary" @click="exportReport">PDF dışa aktar <span>↓</span></button></div>
-          <div v-if="report" class="report-summary-grid"><article class="report-summary-card report-summary-card--green"><small>Tamamlanan formlar</small><b>{{ submittedFormCount }}</b><span>Seçili vardiya ve filtre kapsamı</span></article><article class="report-summary-card report-summary-card--amber"><small>Eksik zorunlu formlar</small><b>{{ missingFormCount }}</b><span>Gönderim bekleniyor</span></article><article class="report-summary-card report-summary-card--red"><small>Risk içeren formlar</small><b>{{ riskyFormCount }}</b><span>Uyarı veya kritik cevap var</span></article><article class="report-summary-card"><small>Zorunlu tamamlanma</small><b>{{ requiredCount ? Math.round(completedCount / requiredCount * 100) : 0 }}%</b><span>{{ completedCount }} / {{ requiredCount }} form</span><i><span :style="{ width: requiredCount ? `${completedCount / requiredCount * 100}%` : '0%' }"></span></i></article></div>
-          <div v-if="report" class="report-grid">
-            <section v-for="branch in shiftReportBranches" :key="branch.branch_id" class="panel report-branch">
-              <div class="panel-head"><div><p class="eyebrow">ŞUBE RAPORU · {{ reportShift }}</p><h2>{{ branch.branch }}</h2><p class="report-period">{{ reportDate }} <span>·</span> {{ branch.forms.filter((f: any) => f.form_mode !== 'optional').length }} zorunlu form · {{ branch.forms.filter((f: any) => f.form_mode === 'optional').length }} serbest form</p></div><span class="count-tag">{{ branchRequiredStats(branch).completed }} / {{ branchRequiredStats(branch).total }} zorunlu</span></div>
-              <div class="report-branch-progress"><span>Zorunlu form ilerlemesi</span><b>{{ branchRequiredStats(branch).percent }}%</b><i><span :style="{ width: `${branchRequiredStats(branch).percent}%` }"></span></i></div>
-              <div class="report-form-groups">
-                <div class="report-group"><h3>Tamamlanan formlar <span>{{ branch.forms.filter((form: any) => form.submission).length }}</span></h3>
-                  <article v-for="form in branch.forms.filter((item: any) => item.submission)" :key="form.id" class="report-form report-form--submitted"><span class="status-check done">✓</span><div class="report-form__content"><div class="report-form__heading"><b>{{ form.title }}</b><span class="status-label done">{{ form.submission_entries?.length || 1 }} gönderim</span></div><div v-for="(submission, submissionIndex) in (form.submission_entries?.length ? form.submission_entries : [form.submission])" :key="submission.id || `${form.id}-${submissionIndex}`" class="report-submission-card"><div class="report-submission-card__heading"><b>Gönderim {{ reportSubmissionNumber(form, submissionIndex) }}</b><span>{{ reportTime(submission.submitted_at) }}</span></div><div class="report-form__meta"><span>{{ form.form_mode === 'optional' ? 'Serbest form' : 'Zorunlu form' }}</span><span>{{ submission.user || 'Kullanıcı bilgisi yok' }}</span><span>{{ reportShift }}</span><span>{{ (submission.answer_rows || []).filter((answer: any) => answer.value !== null && answer.value !== '').length }}/{{ (submission.answer_rows || []).length }} cevap</span></div><div class="report-answers report-answers--always-open"><div v-for="answer in submission.answer_rows || []" :key="answer.id" :class="['report-answer', { 'report-answer--risk': isCritical(answer) || isRisky(answer), 'report-answer--empty': answer.value === null || answer.value === '' }]"><b>{{ answer.label }}</b><span>{{ answerText(answer.value) }}{{ answer.unit ? ` ${answer.unit}` : '' }} <small v-if="answer.measurement_method" class="measurement-answer">Ölçüm şekli: {{ answer.measurement_method }}</small><strong v-if="isCritical(answer)" class="risk-label">{{ (answer.rules || []).find((rule: FieldRule) => rule.severity === 'critical' && ruleMatches(rule, answer.value))?.name || 'Kritik' }}{{ (answer.rules || []).find((rule: FieldRule) => rule.severity === 'critical' && ruleMatches(rule, answer.value))?.action || answer.corrective_action ? ` · ${(answer.rules || []).find((rule: FieldRule) => rule.severity === 'critical' && ruleMatches(rule, answer.value))?.action || answer.corrective_action}` : '' }}</strong><strong v-else-if="isRisky(answer)" class="risk-label">{{ (answer.rules || []).find((rule: FieldRule) => rule.severity === 'warning' && ruleMatches(rule, answer.value))?.name || 'Uyarı' }}</strong><strong v-else-if="(answer.rules || []).some((rule: FieldRule) => rule.severity === 'info' && ruleMatches(rule, answer.value))" class="info-label">{{ (answer.rules || []).find((rule: FieldRule) => rule.severity === 'info' && ruleMatches(rule, answer.value))?.name }}</strong></span><p v-if="answer.note" class="report-answer-note"><b>Açıklama:</b> {{ answer.note }}</p></div></div></div></div></article><p v-if="!branch.forms.some((form: any) => form.submission)" class="report-group-empty">Bu vardiyada tamamlanmış form yok.</p>
-                </div>
-                <div class="report-group"><h3>Eksik zorunlu formlar <span>{{ branch.forms.filter((form: any) => form.form_mode !== 'optional' && !form.submission).length }}</span></h3><article v-for="form in branch.forms.filter((item: any) => item.form_mode !== 'optional' && !item.submission)" :key="form.id" class="report-missing-form"><b>{{ form.title }}</b><span>Bu vardiyada henüz gönderilmedi</span></article><p v-if="!branch.forms.some((form: any) => form.form_mode !== 'optional' && !form.submission)" class="report-group-empty">Eksik zorunlu form yok.</p></div>
+          <div class="page-heading"><div><p class="eyebrow">OPERASYON ANALİZİ</p><h1>{{ reportView === 'daily' ? 'Şube raporları' : 'Aylık tamamlama eğilimi' }}</h1><p class="muted">{{ reportView === 'daily' ? 'Günlük form cevapları, riskler ve şube tamamlama durumu.' : 'Şube ve birimlerin zorunlu form tamamlama oranlarını önceki ayla karşılaştırın.' }}</p></div><div class="reports-view-switch" aria-label="Rapor görünümü"><button type="button" :class="{ selected: reportView === 'daily' }" :aria-pressed="reportView === 'daily'" @click="selectReportView('daily')">Günlük rapor</button><button type="button" :class="{ selected: reportView === 'monthly' }" :aria-pressed="reportView === 'monthly'" @click="selectReportView('monthly')">Aylık karşılaştırma</button></div></div>
+          <div v-if="reportView === 'daily'" class="report-toolbar panel"><label>Rapor tarihi<input v-model="reportDate" type="date" @change="loadReport"></label><label>Şube<select v-model="reportBranchId"><option value="">Tüm şubeler</option><option v-for="b in report?.branches || []" :key="b.branch_id" :value="b.branch_id">{{ b.branch }}</option></select></label><label>Vardiya<select v-model="reportShift"><option>1. Vardiya</option><option>2. Vardiya</option></select></label><button class="primary" @click="exportReport">PDF dışa aktar <span>↓</span></button></div>
+          <div v-else class="report-toolbar panel monthly-report-toolbar"><label>Karşılaştırma ayı<input v-model="reportMonth" type="month" :max="new Date().toLocaleDateString('en-CA').slice(0, 7)" @change="loadMonthlyReport"></label><label>Şube<select v-model="reportBranchId" @change="loadMonthlyReport"><option value="">Tüm şubeler</option><option v-for="branch in allBranches" :key="branch.id" :value="branch.id">{{ branch.name }}</option></select></label><small>Ayın başlangıcından bugüne kadar olan günler hesaplanır.</small></div>
+          <div v-if="reportView === 'monthly'" class="monthly-report">
+            <p v-if="monthlyBusy" class="empty-state panel">Aylık tamamlama verileri yükleniyor…</p>
+            <template v-else-if="monthlyReport">
+              <p class="monthly-report-note">Oran, tamamlanan zorunlu form-vardiya sayısının beklenen form-vardiya sayısına bölünmesiyle hesaplanır. Bu ay {{ monthlyReport.through }} tarihine kadar olan günler dahil edilmiştir.</p>
+              <div v-if="monthlyReport.branches.length" class="monthly-report-grid">
+                <article v-for="branch in monthlyReport.branches" :key="branch.branch_id" class="monthly-branch-card">
+                  <header class="monthly-branch-heading"><div><p class="eyebrow">ŞUBE</p><h2>{{ branch.branch }}</h2></div><span :class="['monthly-change', completionChangeClass(branch.change)]">{{ completionChangeText(branch.change) }}</span></header>
+                  <div class="monthly-branch-comparison">
+                    <div><small>{{ reportMonthLabel(monthlyReport.previous_month) }}</small><b>{{ branch.previous.percent === null ? '—' : `${branch.previous.percent}%` }}</b><span>{{ branch.previous.completed }} / {{ branch.previous.expected }} form-vardiya</span></div>
+                    <div class="is-current"><small>{{ reportMonthLabel(monthlyReport.month) }} · güncel</small><b>{{ branch.current.percent === null ? '—' : `${branch.current.percent}%` }}</b><span>{{ branch.current.completed }} / {{ branch.current.expected }} form-vardiya</span></div>
+                  </div>
+                  <div class="monthly-units"><div class="monthly-units-heading"><b>Birimlere göre</b><span>Önceki ay → bu ay</span></div>
+                    <div v-for="unit in branch.units" :key="unit.name" class="monthly-unit-row"><b>{{ unit.name }}</b><span>{{ unit.previous.percent === null ? '—' : `${unit.previous.percent}%` }} <i>→</i> {{ unit.current.percent === null ? '—' : `${unit.current.percent}%` }}</span><strong :class="completionChangeClass(unit.change)">{{ completionChangeText(unit.change) }}</strong></div>
+                    <p v-if="!branch.units.length" class="monthly-unit-empty">Bu dönemlerde zorunlu form atanmış birim bulunmuyor.</p>
+                  </div>
+                </article>
               </div>
-              <details class="report-optional-group"><summary>Serbest formlar <span>{{ branch.forms.filter((form: any) => form.form_mode === 'optional').length }}</span></summary><p>Serbest formlar kullanıcı tarafından başlatıldığında rapora eklenir; tamamlanmayanlar zorunlu eksik sayısına girmez.</p><div v-for="form in branch.forms.filter((item: any) => item.form_mode === 'optional')" :key="form.id" class="report-optional-row"><b>{{ form.title }}</b><span>{{ form.submission ? `Tamamlandı · ${reportTime(form.submission.submitted_at)}` : 'Başlatılmadı' }}</span></div></details>
-              <div v-if="!branch.forms.length" class="empty-state compact">Bu şubeye form atanmamış.</div>
-            </section>
+              <p v-else class="empty-state panel">Bu dönem için görüntülenecek şube bulunmuyor.</p>
+            </template>
+          </div>
+          <div v-if="reportView === 'daily' && report" class="report-summary-grid"><article class="report-summary-card report-summary-card--green"><small>Tamamlanan formlar</small><b>{{ submittedFormCount }}</b><span>Seçili vardiya ve filtre kapsamı</span></article><article class="report-summary-card report-summary-card--amber"><small>Eksik zorunlu formlar</small><b>{{ missingFormCount }}</b><span>Gönderim bekleniyor</span></article><article class="report-summary-card report-summary-card--red"><small>Risk içeren formlar</small><b>{{ riskyFormCount }}</b><span>Uyarı veya kritik cevap var</span></article><article class="report-summary-card"><small>Zorunlu tamamlanma</small><b>{{ requiredCount ? Math.round(completedCount / requiredCount * 100) : 0 }}%</b><span>{{ completedCount }} / {{ requiredCount }} form</span><i><span :style="{ width: requiredCount ? `${completedCount / requiredCount * 100}%` : '0%' }"></span></i></article></div>
+          <div v-if="reportView === 'daily' && report" class="report-category-list">
+            <details v-for="group in reportCategoryGroups" :key="group.name" class="report-category">
+              <summary>
+                <span class="report-category__title"><span class="report-category__icon">▤</span><span><b>{{ group.name }}</b><small>Ana klasör · {{ group.branches.length }} şube</small></span></span>
+                <span class="report-category__meta">{{ group.branches.reduce((sum: number, branch: any) => sum + branch.forms.length, 0) }} form <i></i> <span>＋</span></span>
+              </summary>
+              <div class="report-category__branches">
+                <details v-for="branch in group.branches" :key="branch.branch_id" class="panel report-branch">
+                  <summary class="report-branch__summary">
+                    <span class="report-branch__identity"><span class="report-branch__icon">⌖</span><span><b>{{ branch.branch }}</b><small>{{ branch.forms.length }} form · {{ reportDate }} · {{ reportShift }}</small></span></span>
+                    <span class="report-branch__status"><b>{{ branchRequiredStats(branch).completed }} / {{ branchRequiredStats(branch).total }}</b><small>zorunlu tamamlandı</small><i>＋</i></span>
+                  </summary>
+                  <div class="report-branch__content">
+                    <div class="report-branch-progress"><span>Zorunlu form ilerlemesi</span><b>{{ branchRequiredStats(branch).percent }}%</b><i><span :style="{ width: `${branchRequiredStats(branch).percent}%` }"></span></i></div>
+                    <div class="report-form-groups">
+                      <div class="report-group"><h3>Tamamlanan formlar <span>{{ branch.forms.filter((form: any) => form.submission).length }}</span></h3>
+                        <article v-for="form in branch.forms.filter((item: any) => item.submission)" :key="form.id" class="report-form report-form--submitted">
+                          <span class="status-check done">✓</span>
+                          <div class="report-form__content">
+                            <div class="report-form__heading"><b>{{ form.title }}</b><span class="status-label done">{{ form.submission_entries?.length || 1 }} gönderim</span></div>
+                            <div v-for="(submission, submissionIndex) in (form.submission_entries?.length ? form.submission_entries : [form.submission])" :key="submission.id || `${form.id}-${submissionIndex}`" class="report-submission-card">
+                              <div class="report-submission-card__heading"><b>Gönderim {{ reportSubmissionNumber(form, submissionIndex) }}</b><span>{{ reportTime(submission.submitted_at) }}</span></div>
+                              <div class="report-form__meta"><span>{{ form.form_mode === 'optional' ? 'Serbest form' : 'Zorunlu form' }}</span><span>{{ submission.user || 'Kullanıcı bilgisi yok' }}</span><span>{{ reportShift }}</span><span>{{ (submission.answer_rows || []).filter((answer: any) => answer.value !== null && answer.value !== '').length }}/{{ (submission.answer_rows || []).length }} cevap</span></div>
+                              <details class="report-answers report-answers--always-open"><summary>Cevaplar <span>{{ (submission.answer_rows || []).filter((answer: any) => answer.value !== null && answer.value !== '').length }} / {{ (submission.answer_rows || []).length }}</span></summary>
+                                <div v-for="answer in submission.answer_rows || []" :key="answer.id" :class="['report-answer', { 'report-answer--risk': isCritical(answer) || isRisky(answer), 'report-answer--empty': answer.value === null || answer.value === '' }]">
+                                  <b>{{ answer.label }}</b><span>{{ answerText(answer.value) }}{{ answer.unit ? ` ${answer.unit}` : '' }} <small v-if="answer.measurement_method" class="measurement-answer">Ölçüm şekli: {{ answer.measurement_method }}</small><strong v-if="isCritical(answer)" class="risk-label">{{ (answer.rules || []).find((rule: FieldRule) => rule.severity === 'critical' && ruleMatches(rule, answer.value))?.name || 'Kritik' }}{{ (answer.rules || []).find((rule: FieldRule) => rule.severity === 'critical' && ruleMatches(rule, answer.value))?.action || answer.corrective_action ? ` · ${(answer.rules || []).find((rule: FieldRule) => rule.severity === 'critical' && ruleMatches(rule, answer.value))?.action || answer.corrective_action}` : '' }}</strong><strong v-else-if="isRisky(answer)" class="risk-label">{{ (answer.rules || []).find((rule: FieldRule) => rule.severity === 'warning' && ruleMatches(rule, answer.value))?.name || 'Uyarı' }}</strong><strong v-else-if="(answer.rules || []).some((rule: FieldRule) => rule.severity === 'info' && ruleMatches(rule, answer.value))" class="info-label">{{ (answer.rules || []).find((rule: FieldRule) => rule.severity === 'info' && ruleMatches(rule, answer.value))?.name }}</strong></span>
+                                  <p v-if="answer.note" class="report-answer-note"><b>Açıklama:</b> {{ answer.note }}</p>
+                                </div>
+                              </details>
+                            </div>
+                          </div>
+                        </article>
+                        <p v-if="!branch.forms.some((form: any) => form.submission)" class="report-group-empty">Bu vardiyada tamamlanmış form yok.</p>
+                      </div>
+                      <div class="report-group report-group--risk"><h3>Risk içeren formlar <span>{{ branch.forms.filter((form: any) => reportRiskCount(form) > 0).length }}</span></h3>
+                        <article v-for="form in branch.forms.filter((item: any) => reportRiskCount(item) > 0)" :key="form.id" class="report-risk-form">
+                          <div class="report-risk-form__heading"><b>{{ form.title }}</b><span>{{ reportRiskCount(form) }} riskli cevap</span></div>
+                          <div v-for="answer in reportRiskAnswers(form)" :key="answer.id" class="report-risk-answer" :class="{ 'is-critical': isCritical(answer) }"><b>{{ answer.label }}</b><span>{{ answerText(answer.value) }}{{ answer.unit ? ` ${answer.unit}` : '' }}</span><strong>{{ isCritical(answer) ? 'Kritik' : 'Uyarı' }}</strong><p v-if="answer.note">Açıklama: {{ answer.note }}</p></div>
+                        </article>
+                        <p v-if="!branch.forms.some((form: any) => reportRiskCount(form) > 0)" class="report-group-empty">Risk içeren cevap yok.</p>
+                      </div>
+                      <div class="report-group"><h3>Tamamlanmayan formlar <span>{{ branch.forms.filter((form: any) => !form.submission).length }}</span></h3><article v-for="form in branch.forms.filter((item: any) => !item.submission)" :key="form.id" class="report-missing-form"><b>{{ form.title }}</b><span>{{ form.form_mode === 'optional' ? 'Serbest form · Başlatılmadı' : 'Zorunlu · Bu vardiyada gönderilmedi' }}</span></article><p v-if="!branch.forms.some((form: any) => !form.submission)" class="report-group-empty">Tamamlanmayan form yok.</p></div>
+                    </div>
+                    <details class="report-optional-group"><summary>Serbest formlar <span>{{ branch.forms.filter((form: any) => form.form_mode === 'optional').length }}</span></summary><p>Serbest formlar kullanıcı tarafından başlatıldığında rapora eklenir; tamamlanmayanlar zorunlu eksik sayısına girmez.</p><div v-for="form in branch.forms.filter((item: any) => item.form_mode === 'optional')" :key="form.id" class="report-optional-row"><b>{{ form.title }}</b><span>{{ form.submission ? `Tamamlandı · ${reportTime(form.submission.submitted_at)}` : 'Başlatılmadı' }}</span></div></details>
+                    <div v-if="!branch.forms.length" class="empty-state compact">Bu şubeye form atanmamış.</div>
+                  </div>
+                </details>
+              </div>
+            </details>
+            <p v-if="!reportCategoryGroups.length" class="empty-state panel">Seçili vardiya için görüntülenecek şube raporu yok.</p>
           </div>
         </template>
 
