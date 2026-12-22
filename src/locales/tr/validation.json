@@ -1,0 +1,6 @@
+{
+  "required": "Bu alan zorunludur.",
+  "email": "Geçerli bir e-posta adresi girin.",
+  "passwordLength": "En az 12 karakter.",
+  "requestFailed": "İstek başarısız"
+}

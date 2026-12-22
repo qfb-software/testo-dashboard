@@ -1,0 +1,15 @@
+{
+  "title": "Ölçüm Şekilleri",
+  "catalog": "YÖNTEM KATALOĞU",
+  "name": "Ölçüm şeklinin adı",
+  "description": "Ölçüm yöntemlerini bir kez tanımlayın, ardından cevap türünden bağımsız olarak istediğiniz form sorularında seçime açın.",
+  "add": "Ölçüm şekli ekle",
+  "temperature": "Sıcaklık Ölçümü",
+  "noMethods": "Henüz ölçüm şekli yok",
+  "assignable": "Form sorularına bağımsız olarak atanabilir",
+  "examples": "Örneğin “Ürün iç sıcaklığı” veya “Yüzey sıcaklığı” gibi yöntemleri ekleyin.",
+  "edit": "Ölçüm şeklini düzenle",
+  "examplePlaceholder": "Örn. Ürünün iç sıcaklığı",
+  "deactivate": "Pasife al",
+  "activate": "Aktifleştir"
+}

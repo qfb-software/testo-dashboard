@@ -1,0 +1,16 @@
+{
+  "eyebrow": "BİLGİ PAYLAŞIMI",
+  "title": "Eğitim Kütüphanesi",
+  "description": "El kitapları, yönergeler ve görsel eğitim kaynakları. Şube kullanıcıları içerikleri görüntüler, düzenleyemez.",
+  "published": "YAYINLANAN KAYNAKLAR",
+  "addDocument": "Doküman ekle",
+  "view": "Görüntüle",
+  "upload": "Kütüphaneye yükle",
+  "empty": "Kütüphaneye henüz doküman eklenmemiş.",
+  "document": "doküman",
+  "newResource": "YENİ KAYNAK",
+  "displayTitle": "Görünen başlık",
+  "fileNameHint": "Dosya adı kullanılabilir",
+  "file": "Dosya",
+  "fileTypes": "PDF, Word veya görsel · En fazla 25 MB"
+}

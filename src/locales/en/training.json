@@ -1,0 +1,16 @@
+{
+  "eyebrow": "KNOWLEDGE SHARING",
+  "title": "Training Library",
+  "description": "Manuals, procedures and visual training resources. Branch users can view content but cannot edit it.",
+  "published": "PUBLISHED RESOURCES",
+  "addDocument": "Add document",
+  "view": "View",
+  "upload": "Upload to library",
+  "empty": "No documents have been added to the library yet.",
+  "document": "documents",
+  "newResource": "NEW RESOURCE",
+  "displayTitle": "Display title",
+  "fileNameHint": "You can use the file name",
+  "file": "File",
+  "fileTypes": "PDF, Word or image · Up to 25 MB"
+}

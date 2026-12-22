@@ -8,6 +8,7 @@
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build",
+    "check:locales": "node scripts/check-locales.mjs",
     "type-check": "vue-tsc --build",
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint . --fix",
@@ -17,6 +18,7 @@
     "pinia": "^4.0.3",
     "read-excel-file": "^9.3.20",
     "vue": "^3.5.42",
+    "vue-i18n": "^11.5.3",
     "vue-router": "^5.3.1",
     "write-excel-file": "^4.1.1"
   },

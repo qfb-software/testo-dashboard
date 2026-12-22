@@ -1,0 +1,15 @@
+{
+  "title": "Measurement Methods",
+  "catalog": "METHOD CATALOG",
+  "name": "Measurement method name",
+  "description": "Define measurement methods once, then make them available in any form question regardless of its answer type.",
+  "add": "Add measurement method",
+  "temperature": "Temperature Measurement",
+  "noMethods": "No measurement methods yet",
+  "assignable": "Can be assigned to form questions independently",
+  "examples": "Add methods such as “Product core temperature” or “Surface temperature”.",
+  "edit": "Edit measurement method",
+  "examplePlaceholder": "e.g. Product core temperature",
+  "deactivate": "Deactivate",
+  "activate": "Activate"
+}
